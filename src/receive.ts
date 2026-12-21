@@ -1,4 +1,4 @@
-import type { Context, Http, HttpFetchInit } from '@luckylillia-dev/plugin-sdk'
+import type { Context, Http } from '@luckylillia-dev/plugin-sdk'
 import { isAuthError, SlackApi, SlackError, sleep } from './api.js'
 import { Status, type SlackBot } from './bot.js'
 import type { SocketModeEnvelope, SocketModeFrame } from './types.js'
@@ -94,16 +94,19 @@ export async function resolveWsOptions(ctx: Context, http: Http, wsUrl: string, 
   const httpUrl = new URL(wsUrl.replace(/^ws(s?):/i, 'http$1:'))
   let proxyUrl = ''
   try {
-    proxyUrl = http.proxy(wsUrl) || http.proxy(httpUrl)
+    const res1 = { url: '' }
+    ctx.emit('http/proxy' as never, new URL(wsUrl), res1)
+    if (!res1.url) ctx.emit('http/proxy' as never, httpUrl, res1)
+    proxyUrl = res1.url
   } catch (e) {
     logger.warn('解析 WebSocket 代理地址失败: %s', (e as Error).message)
     return {}
   }
   if (!proxyUrl) return {}
 
-  const probe: HttpFetchInit = {}
+  const probe: { dispatcher?: unknown } = {}
   try {
-    ctx.emit('http/fetch-init', httpUrl, probe, http.config)
+    ctx.emit('http/fetch-init' as never, httpUrl, probe, {})
   } catch {
     // Fall through to dynamic undici check
   }

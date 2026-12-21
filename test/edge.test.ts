@@ -30,7 +30,7 @@ describe('Slack API client resilience', () => {
       if (tries++ === 0) throw { status: 429, error: 'ratelimited', retryAfter: 0.2 }
       return { ok: true, channel: 'C01', ts: '1710000001.000100' }
     }
-    const client = new SlackApi(app.ctx.http, { botToken: BOT_TOKEN, appToken: APP_TOKEN, apiBase: slack.apiBase })
+    const client = new SlackApi(app.ctx.std.http, { botToken: BOT_TOKEN, appToken: APP_TOKEN, apiBase: slack.apiBase })
     const res = await client.call('chat.postMessage', { channel: 'C01', text: 'hi' })
     expect(res.ok).toBe(true)
     expect(tries).toBe(2)
@@ -38,12 +38,12 @@ describe('Slack API client resilience', () => {
 
   it('throws SlackError with method/error and redacts both tokens on transport failure', async () => {
     slack.handlers['chat.postMessage'] = () => ({ ok: false, error: 'channel_not_found' })
-    const client = new SlackApi(app.ctx.http, { botToken: BOT_TOKEN, appToken: APP_TOKEN, apiBase: slack.apiBase })
+    const client = new SlackApi(app.ctx.std.http, { botToken: BOT_TOKEN, appToken: APP_TOKEN, apiBase: slack.apiBase })
     const err = await client.call('chat.postMessage', { channel: 'C_BAD', text: 'x' }).catch(e => e)
     expect(err).toBeInstanceOf(SlackError)
     expect(err).toMatchObject({ method: 'chat.postMessage', error: 'channel_not_found' })
 
-    const unreachable = new SlackApi(app.ctx.http, { botToken: BOT_TOKEN, appToken: APP_TOKEN, apiBase: 'http://127.0.0.1:1/api' })
+    const unreachable = new SlackApi(app.ctx.std.http, { botToken: BOT_TOKEN, appToken: APP_TOKEN, apiBase: 'http://127.0.0.1:1/api' })
     const netErr = await unreachable.call('auth.test').catch(e => e) as Error
     expect(netErr).toBeInstanceOf(Error)
     expect(netErr.message).not.toContain(BOT_TOKEN)
@@ -58,7 +58,7 @@ describe('Slack API client resilience', () => {
     app.ctx.on('http/fetch-init', (_url, init) => {
       init.dispatcher = fakeDispatcher
     })
-    const opts = await resolveWsOptions(app.ctx, app.ctx.http, 'wss://wss-primary.slack.com/link', app.ctx.logger('slack'))
+    const opts = await resolveWsOptions(app.ctx, app.ctx.std.http, 'wss://wss-primary.slack.com/link', app.ctx.logger('slack'))
     expect(opts.dispatcher).toBe(fakeDispatcher)
   })
 })
@@ -499,12 +499,13 @@ describe('Slack Socket Mode reliability, Satori methods & events', () => {
       }
     }
 
-    await app.ctx.plugin(plugin, {
+    const fiber = app.ctx.use(plugin, {
       botToken: BOT_TOKEN,
       appToken: APP_TOKEN,
       apiBase: slack.apiBase,
       mediaMaxSize: 0,
     })
+    await fiber
 
     // Initially registered under pending_* before retry succeeds
     await slack.waitForWs(1, 5000)
@@ -514,9 +515,7 @@ describe('Slack Socket Mode reliability, Satori methods & events', () => {
     expect([...app.ctx.bots].map(b => b.sid)).toEqual([`slack:${BOT_USER_ID}`])
     expect(app.ctx.bots.get(`slack:${BOT_USER_ID}`)).toBeDefined()
 
-    await app.dispose()
+    await fiber.dispose()
     expect(app.ctx.bots.size).toBe(0)
-    // Recreate app so afterEach dispose is a no-op
-    app = await createTestApp()
   })
 })

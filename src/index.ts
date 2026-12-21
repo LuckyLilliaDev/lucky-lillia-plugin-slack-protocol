@@ -12,7 +12,7 @@ export { SlackBot, SlackError, type SlackInternal }
 export type * as Slack from './types.js'
 
 export const name = 'slack'
-export const inject = ['bots', 'http', 'webuiServer']
+export const inject = ['bots', 'std:http', 'webuiServer']
 
 declare module '@luckylillia-dev/plugin-sdk' {
   interface PlatformInternals {
@@ -47,7 +47,7 @@ export async function apply(ctx: Context, config: Config) {
   if (!APP_TOKEN_PATTERN.test(appToken)) throw new Error('App-Level Token 格式不对，应以 xapp- 开头（从 Slack App 的 Basic Information → App-Level Tokens 获得）')
 
   const apiBase = config.apiBase.trim() || DEFAULT_API_BASE
-  const http = ctx.http.extend({ timeout: HTTP_TIMEOUT })
+  const http = ctx.std.http.extend({ timeout: HTTP_TIMEOUT })
   const api = new SlackApi(http, { botToken, appToken, apiBase })
 
   let loggedIn = false

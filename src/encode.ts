@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { h } from '@luckylillia-dev/plugin-sdk'
 import type { Http, NeutralResource } from '@luckylillia-dev/plugin-sdk'
-import type { SlackApi } from './api.js'
+import { fetchHttpFile, type SlackApi } from './api.js'
 import type { CommandButtons } from './buttons.js'
 import { decodeMessage, type DecodeContext } from './decode.js'
 import { slackTsToMs } from './ids.js'
@@ -439,7 +439,7 @@ export class MessageEncoder {
       return { filename: title || fallbackName, data, ...(title ? { title } : {}) }
     }
     if (/^(https?|data):/i.test(src)) {
-      const file = await this.host.http.file(src)
+      const file = await fetchHttpFile(this.host.http, src)
       const filename = title || file.filename || fallbackName
       return { filename, data: new Uint8Array(file.data), ...(title ? { title } : {}) }
     }

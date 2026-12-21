@@ -1,4 +1,31 @@
 import type { Http } from '@luckylillia-dev/plugin-sdk'
+
+export interface FetchedFile {
+  data: ArrayBuffer
+  type: string
+  filename: string
+}
+
+export async function fetchHttpFile(http: Http, url: string, signal?: AbortSignal): Promise<FetchedFile> {
+  const response = await http(url, { method: 'GET', signal })
+  if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim())
+  const type = response.headers.get('content-type')?.split(';')[0]?.trim() || 'application/octet-stream'
+  let filename = ''
+  const cd = response.headers.get('content-disposition')
+  if (cd) {
+    const utf8 = /filename\*\s*=\s*UTF-8''([^;\s]+)/i.exec(cd)
+    const plain = /filename\s*=\s*"?([^";\r\n]+)"?/i.exec(cd)
+    filename = utf8 ? decodeURIComponent(utf8[1]) : (plain?.[1]?.trim() ?? '')
+  }
+  if (!filename && !url.startsWith('data:')) {
+    try {
+      const seg = new URL(url).pathname.split('/').pop() ?? ''
+      filename = decodeURIComponent(seg)
+    } catch {}
+  }
+  const data = await response.arrayBuffer()
+  return { data, type, filename }
+}
 import type {
   AppsConnectionsOpenResponse,
   FilesCompleteUploadExternalResponse,
@@ -165,10 +192,10 @@ export class SlackApi {
 
     let response: Response
     try {
-      response = await this.http.fetch(this.base + method, {
+      response = await this.http(this.base + method, {
         method: 'POST',
         headers,
-        body,
+        data: body,
         signal: options.signal,
       })
     } catch (e) {
@@ -227,10 +254,10 @@ export class SlackApi {
         // Send raw bytes to Slack's pre-signed external upload URL without the bot token header.
         // Copy into a tight Uint8Array so Node Buffer slab bytes are never leaked.
         const payload = Uint8Array.from(file.data)
-        uploadRes = await this.http.fetch(ext.upload_url, {
+        uploadRes = await this.http(ext.upload_url, {
           method: 'POST',
           headers: { 'content-type': 'application/octet-stream' },
-          body: payload,
+          data: payload,
           signal: params.signal,
         })
       } catch (e) {
@@ -266,7 +293,7 @@ export class SlackApi {
   async downloadPrivateFile(url: string, expectedMime?: string, signal?: AbortSignal): Promise<{ data: ArrayBuffer; type: string }> {
     let response: Response
     try {
-      response = await this.http.fetch(url, {
+      response = await this.http(url, {
         method: 'GET',
         headers: { authorization: `Bearer ${this.options.botToken}` },
         signal,
